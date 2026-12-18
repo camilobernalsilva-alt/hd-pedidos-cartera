@@ -696,7 +696,10 @@ const VIEWS={ped,his,car,eq,perm};
 const normPed=v=>String(v==null?"":v).trim().toUpperCase();
 function fechaDe(v){if(v==null||v==="")return null;if(typeof v==="number"){const d=XLSX.SSF.parse_date_code(v);return d?{y:d.y,m:d.m,d:d.d}:null}
  const t=String(v).trim();let m=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return {y:+m[1],m:+m[2],d:+m[3]};m=t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);if(m)return {y:+m[3],m:+m[2],d:+m[1]};return null}
-function leerBogota(buf){const wb=XLSX.read(buf,{type:"array",sheets:["DESPACHOS"]});const rows=XLSX.utils.sheet_to_json(wb.Sheets["DESPACHOS"],{header:1,raw:true,defval:""});
+/* La hoja se busca sin importar espacios (también los de los extremos), mayúsculas ni tildes: "DESPACHOS ", "Despachos" o "DESPACHOS" valen igual. "DESPACHOS 2027" no coincide. */
+const normHoja=n=>String(n==null?"":n).normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[\s\u00a0]+/g," ").trim().toUpperCase();
+const hojaDespachos=names=>(names||[]).find(n=>normHoja(n)==="DESPACHOS")||null;
+function leerBogota(buf,hoja){if(!hoja)hoja=hojaDespachos(XLSX.read(buf,{type:"array",bookSheets:true}).SheetNames);const wb=XLSX.read(buf,{type:"array",sheets:[hoja]});const rows=XLSX.utils.sheet_to_json(wb.Sheets[hoja],{header:1,raw:true,defval:""});
  const cnt={},g=[];for(let i=1;i<rows.length;i++){const f=fechaDe(rows[i][0]),pd=normPed(rows[i][1]);if(!f||!pd)continue;const k=String(f.d).padStart(2,"0")+String(f.m).padStart(2,"0")+f.y;cnt[k]=(cnt[k]||0)+1;g.push({pd,guia:k+cnt[k]})}
  const map={};for(let i=g.length-1;i>=0;i--)if(!map[g[i].pd])map[g[i].pd]=g[i].guia;return {map,n:g.length}}
 function leerCoordinadora(wb){const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:""});
@@ -727,7 +730,7 @@ function aplicarBases(C,P){const old=new Map(S.ped.map(p=>[p.id,p]));const keep=
 async function cargar(files){if(!can("carga")||!files.length)return;LOADING=true;draw();await new Promise(r=>setTimeout(r,30));
  let C=null,P=null,msgs=[];GB=null;GC=null;const ahora=Date.now(),por=AU.name||"";
  for(const f of files){try{const buf=await f.arrayBuffer();const names=XLSX.read(buf,{type:"array",bookSheets:true}).SheetNames||[];
-  if(names.includes("DESPACHOS")){const r=leerBogota(buf);GB=r.map;S.cargas.bog={t:ahora,por,file:f.name,res:r.n.toLocaleString("es-CO")+" despachos leídos"};continue}
+  const hb=hojaDespachos(names);if(hb){const r=leerBogota(buf,hb);GB=r.map;S.cargas.bog={t:ahora,por,file:f.name,res:r.n.toLocaleString("es-CO")+" despachos leídos"};continue}
   const wb=XLSX.read(buf,{type:"array"});const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:""});const head=rows.slice(0,6).map(r=>r.join("|")).join("\n");
   if(head.includes("Seguimiento Cartera")){C=leerCartera(rows);C.file=f.name}
   else if(head.includes("Codigo remision")){const r=leerCoordinadora(wb);GC=r.map;S.cargas.cor={t:ahora,por,file:f.name,res:r.n.toLocaleString("es-CO")+" guías válidas"}}
