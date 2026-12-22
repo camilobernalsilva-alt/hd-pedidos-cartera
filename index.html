@@ -539,13 +539,13 @@ const iso=d=>{const z=n=>String(n).padStart(2,"0");return d.getFullYear()+"-"+z(
 const hoy=()=>iso(new Date());
 const fdate=f=>{const [y,m,d]=String(f||"").split("-");return d?d+"/"+m+"/"+y:""};
 const grupos=p=>{const s=[];(p.est||[]).forEach(e=>{const m=S.map.find(x=>String(x.raw).trim().toLowerCase()===String(e).trim().toLowerCase());const g=m&&m.grp?m.grp:"Sin clasificar";if(!s.includes(g))s.push(g)});return s.length?s:["Sin clasificar"]};
-/* ítems que siguen en Pending y no aparecen en ninguna guía del pedido */
-function itemsFaltan(p){const g=S.gmap[p.id];return p.guia&&p.enPen!==false&&g&&g.gest==="DESPACHADO"&&g.it?(p.items||[]).filter(i=>!g.it.includes(+i)):[]}
+/* guía por ítems: todo ítem que siga en Pending está pendiente, aunque figure en la guía */
+function itemsFaltan(p){const g=S.gmap[p.id];return p.guia&&p.enPen!==false&&g&&g.gest==="DESPACHADO"&&g.it?(p.items||[]):[]}
 function alertas(p){const a=[];
  if(p.lib&&p.tipo==="envio"&&!p.guia)a.push(["r","Pend. despacho","Liberado para envío y sin guía en las bases","pend"]);
  if(p.guia&&p.gest==="IMPRESO")a.push(["o","Guía impresa","Seguir hasta que Coordinadora la marque DESPACHADO","imp"]);
  if(p.parc)a.push(["b","Parcial "+p.parc.sent+"/"+p.parc.of+" líneas","Despacho parcial: "+p.parc.sent+" de "+p.parc.of+" líneas (ítem + orden de producción) ya salieron de Pending"+(p.parc.lineas?": ítems "+[...new Set(p.parc.lineas.map(k=>k.split("|")[0]))].join(", "):""),"parc"]);
- const f=itemsFaltan(p);if(f.length)a.push(["b","Falta ítem "+f.join(", "),"La guía "+p.guia+" no incluye el ítem "+f.join(", ")+", que sigue en Pending","parc"]);
+ const f=itemsFaltan(p);if(f.length)a.push(["b","Falta ítem "+f.join(", "),"Despacho por ítems (guía "+p.guia+"): siguen en Pending los ítems "+f.join(", "),"parc"]);
  return a}
 let TOASTT;function toast(t){let e=document.getElementById("toast");if(!e){e=document.createElement("div");e.id="toast";e.className="toast";e.setAttribute("role","status");e.setAttribute("aria-live","polite");document.body.appendChild(e)}e.textContent=t;e.hidden=false;clearTimeout(TOASTT);TOASTT=setTimeout(()=>e.hidden=true,6000)}
 function aHist(p,tipo,it){const id=p.id+"|"+(p.guia||"sin-guia")+(tipo==="Parcial"?"|p":"");if(S.his.find(h=>h.id===id))return;
@@ -561,8 +561,8 @@ function buscarGuia(p){const r=guiaDe(p.id);
  if(!r)return p.guia?"imp":"pend";
  const nueva=r.guia!==p.guia;p.guia=r.guia;p.gest=r.gest;p.org=r.org;
  if(r.gest!=="DESPACHADO")return "imp";
- if(p.enPen!==false&&r.it){/* la guía trae ítems: solo se cierra cuando cubren todos los que siguen en Pending */
-  if((p.items||[]).some(i=>!r.it.includes(+i))){if(nueva||!S.his.find(h=>h.ped===p.id&&h.guia===p.guia))aHist(p,"Parcial",(p.keys||[]).filter(k=>r.it.includes(+k.split("|")[0])).length);return "parc"}}
+ if(p.enPen!==false&&r.it){/* la guía trae ítems: se cierra solo cuando el pedido ya no está en Pending */
+  if(nueva||!S.his.find(h=>h.ped===p.id&&h.guia===p.guia))aHist(p,"Parcial",p.parc?p.parc.sent:0);return "parc"}
  else if(p.enPen!==false&&p.parc){if(nueva||!S.his.find(h=>h.ped===p.id&&h.guia===p.guia))aHist(p,"Parcial",p.parc.sent);return "parc"}
  despachar(p);return "desp"}
 function revisarLiberados(){const lista=S.ped.filter(p=>p.lib&&p.tipo==="envio");
