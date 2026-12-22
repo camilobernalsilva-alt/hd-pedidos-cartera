@@ -539,10 +539,13 @@ const iso=d=>{const z=n=>String(n).padStart(2,"0");return d.getFullYear()+"-"+z(
 const hoy=()=>iso(new Date());
 const fdate=f=>{const [y,m,d]=String(f||"").split("-");return d?d+"/"+m+"/"+y:""};
 const grupos=p=>{const s=[];(p.est||[]).forEach(e=>{const m=S.map.find(x=>String(x.raw).trim().toLowerCase()===String(e).trim().toLowerCase());const g=m&&m.grp?m.grp:"Sin clasificar";if(!s.includes(g))s.push(g)});return s.length?s:["Sin clasificar"]};
+/* ítems que siguen en Pending y no aparecen en ninguna guía del pedido */
+function itemsFaltan(p){const g=S.gmap[p.id];return p.guia&&p.enPen!==false&&g&&g.gest==="DESPACHADO"&&g.it?(p.items||[]).filter(i=>!g.it.includes(+i)):[]}
 function alertas(p){const a=[];
  if(p.lib&&p.tipo==="envio"&&!p.guia)a.push(["r","Pend. despacho","Liberado para envío y sin guía en las bases","pend"]);
  if(p.guia&&p.gest==="IMPRESO")a.push(["o","Guía impresa","Seguir hasta que Coordinadora la marque DESPACHADO","imp"]);
  if(p.parc)a.push(["b","Parcial "+p.parc.sent+"/"+p.parc.of+" líneas","Despacho parcial: "+p.parc.sent+" de "+p.parc.of+" líneas (ítem + orden de producción) ya salieron de Pending"+(p.parc.lineas?": ítems "+[...new Set(p.parc.lineas.map(k=>k.split("|")[0]))].join(", "):""),"parc"]);
+ const f=itemsFaltan(p);if(f.length)a.push(["b","Falta ítem "+f.join(", "),"La guía "+p.guia+" no incluye el ítem "+f.join(", ")+", que sigue en Pending","parc"]);
  return a}
 let TOASTT;function toast(t){let e=document.getElementById("toast");if(!e){e=document.createElement("div");e.id="toast";e.className="toast";e.setAttribute("role","status");e.setAttribute("aria-live","polite");document.body.appendChild(e)}e.textContent=t;e.hidden=false;clearTimeout(TOASTT);TOASTT=setTimeout(()=>e.hidden=true,6000)}
 function aHist(p,tipo,it){const id=p.id+"|"+(p.guia||"sin-guia")+(tipo==="Parcial"?"|p":"");if(S.his.find(h=>h.id===id))return;
@@ -552,13 +555,15 @@ let FORZ="";
 function forzar(p){if(!esAdm())return;aHist(p,"Forzado por administrador",p.it||0);const h=S.his[0];if(h&&h.ped===p.id)h.nota="Pasado manualmente por "+(AU.name||"el administrador")+(p.guia?"":" sin guía");S.ped=S.ped.filter(x=>x!==p);save();toast("Pedido "+p.id+" pasó al historial manualmente.")}
 function despachar(p){aHist(p,p.parc?"Completo (resto)":"Completo",p.it||p.it0||0);S.ped=S.ped.filter(x=>x!==p)}
 let GB=null,GC=null;/* guías de los archivos de esta carga */
-function guiaDe(id){if(GB&&GB[id])return {guia:GB[id],org:"Bogotá",gest:"DESPACHADO"};if(GC&&GC[id])return {guia:GC[id].guia,org:"Coordinadora",gest:GC[id].est};return S.gmap[id]||null}
+function guiaDe(id){if(GB&&GB[id])return {guia:GB[id],org:"Bogotá",gest:"DESPACHADO"};if(GC&&GC[id])return {guia:GC[id].guia,org:"Coordinadora",gest:GC[id].est,it:GC[id].it};return S.gmap[id]||null}
 /* Un pedido liberado solo pasa al historial cuando aparece su guía válida */
 function buscarGuia(p){const r=guiaDe(p.id);
  if(!r)return p.guia?"imp":"pend";
  const nueva=r.guia!==p.guia;p.guia=r.guia;p.gest=r.gest;p.org=r.org;
  if(r.gest!=="DESPACHADO")return "imp";
- if(p.enPen!==false&&p.parc){if(nueva||!S.his.find(h=>h.ped===p.id&&h.guia===p.guia))aHist(p,"Parcial",p.parc.sent);return "parc"}
+ if(p.enPen!==false&&r.it){/* la guía trae ítems: solo se cierra cuando cubren todos los que siguen en Pending */
+  if((p.items||[]).some(i=>!r.it.includes(+i))){if(nueva||!S.his.find(h=>h.ped===p.id&&h.guia===p.guia))aHist(p,"Parcial",(p.keys||[]).filter(k=>r.it.includes(+k.split("|")[0])).length);return "parc"}}
+ else if(p.enPen!==false&&p.parc){if(nueva||!S.his.find(h=>h.ped===p.id&&h.guia===p.guia))aHist(p,"Parcial",p.parc.sent);return "parc"}
  despachar(p);return "desp"}
 function revisarLiberados(){const lista=S.ped.filter(p=>p.lib&&p.tipo==="envio");
  const out=lista.map(p=>({ped:p.id,cli:p.cli,r:buscarGuia(p),guia:p.guia,org:p.org}));
@@ -703,10 +708,16 @@ function leerBogota(buf,hoja){if(!hoja)hoja=hojaDespachos(XLSX.read(buf,{type:"a
  const cnt={},g=[];for(let i=1;i<rows.length;i++){const f=fechaDe(rows[i][0]),pd=normPed(rows[i][1]);if(!f||!pd)continue;const k=String(f.d).padStart(2,"0")+String(f.m).padStart(2,"0")+f.y;cnt[k]=(cnt[k]||0)+1;g.push({pd,guia:k+cnt[k]})}
  const map={};for(let i=g.length-1;i>=0;i--)if(!map[g[i].pd])map[g[i].pd]=g[i].guia;return {map,n:g.length}}
 function leerCoordinadora(wb){const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:""});
- const AC=28,AD=29,AO=40,AP=41,AQ=42,AU=46,map={};let n=0;
+ const AC=28,AD=29,AO=40,AP=41,AQ=42,AU=46,map={},acum={};let n=0;
+ /* pedido seguido de sus ítems: D170883-2-13-14, D169222-ITEMS-11-13. Un guion seguido de texto (D170998-HERTOR) no son ítems */
+ const RE=/(?<![A-Z0-9])([A-Z]{1,2}\d{5,7})(?![A-Z0-9])((?:\s*-?\s*ITEMS)?(?:(?:\s*-\s*|\s+(?=\d{1,3}-\d))\d{1,3}(?![A-Z0-9])(?:[-,]\d{1,3}(?![A-Z0-9]))*)?)/g;
  for(let i=1;i<rows.length;i++){const r=rows[i],est=String(r[AQ]).trim().toUpperCase(),guia=String(r[AU]).trim();if(!guia||est==="ANULADO")continue;n++;
-  const key=String(r[AO]).trim()+" "+String(r[AP]).trim();new Set((String(r[AC])+" "+String(r[AD])).toUpperCase().split(/[\s\/,;]+/).filter(Boolean)).forEach(t=>{if(!map[t]||key>map[t].key)map[t]={guia,est,key}})}
- Object.values(map).forEach(v=>delete v.key);return {map,n}}
+  const key=String(r[AO]).trim()+" "+String(r[AP]).trim(),fila={};
+  [r[AC],r[AD]].forEach(v=>{const t=String(v).toUpperCase();t.split(/[\s\/,;]+/).filter(Boolean).forEach(x=>{if(!fila[x])fila[x]=[]});for(const m of t.matchAll(RE)){if(!fila[m[1]])fila[m[1]]=[];(m[2].match(/\d+/g)||[]).forEach(x=>fila[m[1]].push(+x))}});
+  Object.keys(fila).forEach(t=>{if(!map[t]||key>map[t].key)map[t]={guia,est,key};
+   if(est==="DESPACHADO"){(acum[t]||(acum[t]=[])).push(...fila[t])}})}
+ /* it = ítems ya despachados sumando todas las guías; null = ninguna guía del pedido trae ítems */
+ Object.keys(map).forEach(t=>{const c=acum[t];delete map[t].key;map[t].it=c&&c.length?[...new Set(c)]:null});return {map,n}}
 function leerCartera(rows){const h=rows[0].map(x=>String(x).trim());const ix=n=>h.indexOf(n);const iS=ix("Seguimiento Cartera"),iP=ix("Pedido de ventas"),iC=ix("Cuenta de cliente"),iN=ix("Nombre");
  const map=new Map();let a0=0,no=0;for(let i=1;i<rows.length;i++){const r=rows[i],pd=normPed(r[iP]);if(!pd)continue;if(pd.startsWith("A0")){a0++;continue}if(String(r[iS]).trim().toLowerCase().replace("í","i")!=="si"){no++;continue}map.set(pd,{cod:String(r[iC]).trim(),cli:String(r[iN]).trim()})}
  return {map,a0,no,n:rows.length-1}}
