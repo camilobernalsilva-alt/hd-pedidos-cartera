@@ -599,7 +599,8 @@ const FD={grp:{lab:"Estado agrupado",opts:()=>grpVisibles().map(x=>[x,x]),has:(p
 /* Un mismo criterio de filtro para la tabla, las tarjetas y el Excel */
 function pasa(p){if(F.q){const q=F.q.toLowerCase();if(!((p.id||"")+" "+(p.cli||"")+" "+(p.cod||"")+" "+(p.guia||"")+" "+(p.oc||[]).join(" ")).toLowerCase().includes(q))return false}
  for(const k of Object.keys(FD))if(F[k]&&!F[k].some(v=>FD[k].has(p,v)))return false;return true}
-const filtrados=()=>S.ped.filter(pasa);
+/* siempre de mayor a menor valor (empate: número de pedido), con o sin filtros */
+const filtrados=()=>S.ped.filter(pasa).sort((a,b)=>(+b.val||0)-(+a.val||0)||String(a.id).localeCompare(String(b.id)));
 /* un despacho del historial se filtra como un pedido liberado para envío, ya despachado y sin alertas */
 const hisComoPed=h=>({id:h.ped,cod:h.cod,cli:h.cli,oc:h.oc||[],guia:h.guia,org:h.org,gest:"DESPACHADO",lib:true,tipo:"envio",parc:null,val:h.val,est:h.est||[],ag:h.ag||[],mar:h.mar||[],fam:h.fam||[],can:h.can||[]});
 const hayFiltro=()=>Object.keys(FD).some(k=>F[k]!==null)||!!F.q;
@@ -618,7 +619,7 @@ function kpis(T){T=T||filtrados();const pend=T.filter(p=>!p.lib),env=T.filter(p=
  const k=(cls,cap,list)=>`<div class="kpi ${cls}"><span class="cap"><i class="dot"></i>${cap}</span><b>${list.length}</b><span class="note"><strong>${pc(list.length)}%</strong> del total${fil?" filtrado":""} · ${fm(sumV(list))}</span></div>`;
  return `<div class="kpis k5"><div class="kpi hero"><span class="cap">Total pedidos${fil?" · filtrado":""}</span><b>${tot}</b><span class="note">${fm(sumV(T)+sumV(dsp))}${fil?" · de "+totAll+" sin filtros":" en total"}</span></div>${k("p","Pendientes de liberar",pend)}${k("r","Liberados sin despachar",env)}${k("m","Facturar sin envío",fact)}${k("o","Despachados",dsp)}</div>`}
 function chips(p){return grupos(p).map(x=>`<span class="chip ${x==="Cartera"?"cartera":x==="Faltante"?"falt":x==="Sin clasificar"?"sin":""}">${esc(x)}</span>`).join("")}
-function ped(){const r=filtrados().slice().sort((a,b)=>String(a.cli).localeCompare(String(b.cli),"es")||String(a.id).localeCompare(String(b.id)));
+function ped(){const r=filtrados();
  const cL=can("lib"),cD=can("desp"),allOpen=r.length&&r.every(p=>EXP.has(p.id));
  const ult=S.cargas.car||S.cargas.pen;
  const adm=esAdm(),nc=adm?10:9;const pf=FORZ&&S.ped.find(x=>x.id===FORZ);
