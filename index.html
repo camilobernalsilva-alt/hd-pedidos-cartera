@@ -549,7 +549,7 @@ function alertas(p){const a=[];
  return a}
 let TOASTT;function toast(t){let e=document.getElementById("toast");if(!e){e=document.createElement("div");e.id="toast";e.className="toast";e.setAttribute("role","status");e.setAttribute("aria-live","polite");document.body.appendChild(e)}e.textContent=t;e.hidden=false;clearTimeout(TOASTT);TOASTT=setTimeout(()=>e.hidden=true,6000)}
 function aHist(p,tipo,it){const id=p.id+"|"+(p.guia||"sin-guia")+(tipo==="Parcial"?"|p":"");if(S.his.find(h=>h.id===id))return;
- S.his.unshift({id,f:hoy(),ped:p.id,cod:p.cod,cli:p.cli,tipo,it,val:tipo==="Parcial"?0:+p.val||0,guia:p.guia,org:p.org,por:AU.name||"",oc:p.oc||[],est:p.est||[],ag:p.ag||[],mar:p.mar||[],fam:p.fam||[],can:p.can||[]})}
+ S.his.unshift({id,f:hoy(),ped:p.id,cod:p.cod,cli:p.cli,tipo,it,val:tipo==="Parcial"?0:+p.val||0,guia:p.guia,org:p.org,por:AU.name||"",oc:p.oc||[],est:p.est||[],ag:p.ag||[],mar:p.mar||[],fam:p.fam||[],can:p.can||[],sub:p.sub||[]})}
 const esAdm=()=>!syOn()||AU.admin;
 let FORZ="";
 function forzar(p){if(!esAdm())return;aHist(p,"Forzado por administrador",p.it||0);const h=S.his[0];if(h&&h.ped===p.id)h.nota="Pasado manualmente por "+(AU.name||"el administrador")+(p.guia?"":" sin guía");S.ped=S.ped.filter(x=>x!==p);save();toast("Pedido "+p.id+" pasó al historial manualmente.")}
@@ -580,7 +580,7 @@ function onTipo(p,v){if(!can("lib"))return;const antes=p.tipo;p.tipo=v;
 function onDesp(p,v){if(!can("desp")||!v)return;if(!p.guia){toast("Despachado exige una guía: este pedido aún no aparece en las bases de guías.");return}if(p.gest!=="DESPACHADO"){toast("La guía "+p.guia+" sigue IMPRESO en Coordinadora: el pedido pasa al historial cuando figure DESPACHADO.");return}despachar(p);toast("Pedido "+p.id+" pasó al historial.");save()}
 
 /* ---------- PROYECTO: filtros ---------- */
-let F={q:"",grp:null,tipo:null,al:null,ag:null,mar:null,fam:null,can:null},GOPEN="",EXP=new Set();
+let F={q:"",grp:null,tipo:null,al:null,ag:null,mar:null,fam:null,can:null,sub:null},GOPEN="",EXP=new Set();
 const tipoKey=p=>p.lib&&p.tipo?p.tipo:"none";
 const alKeys=p=>{const k=alertas(p).map(a=>a[3]);return k.length?k:["sin"]};
 /* Orden fijo del filtro; los grupos nuevos que agregue el administrador van después y «Sin clasificar» al final */
@@ -590,6 +590,7 @@ const grpAll=()=>{const extra=[...new Set(S.map.map(m=>m.grp).filter(g=>g&&!GRP_
 const grpVisibles=()=>grpAll().filter(g=>S.ped.some(p=>grupos(p).includes(g))||(F.grp&&F.grp.includes(g)));
 const vals=k=>[...new Set(S.ped.flatMap(p=>p[k]||[]))].sort((a,b)=>String(a).localeCompare(String(b),"es")).map(x=>[x,x]);
 const FD={grp:{lab:"Estado agrupado",opts:()=>grpVisibles().map(x=>[x,x]),has:(p,v)=>grupos(p).includes(v),many:"estados"},
+ sub:{lab:"Subestado",opts:()=>vals("sub"),has:(p,v)=>(p.sub||["Sin dato"]).includes(v),many:"subestados"},
  tipo:{lab:"Liberación",opts:()=>[["none","Pendientes de liberar"],["envio","Autorizado para envío"],["fact","Autorizado para facturar sin envío"]],has:(p,v)=>tipoKey(p)===v,many:"opciones"},
  al:{lab:"Alertas",opts:()=>[["pend","Pendiente de despacho"],["imp","Guía impresa"],["parc","Despacho parcial"],["sin","Sin alertas"]],has:(p,v)=>alKeys(p).includes(v),many:"alertas"},
  ag:{lab:"Agente",opts:()=>vals("ag"),has:(p,v)=>(p.ag||[]).includes(v),many:"agentes"},
@@ -597,12 +598,19 @@ const FD={grp:{lab:"Estado agrupado",opts:()=>grpVisibles().map(x=>[x,x]),has:(p
  fam:{lab:"Tipo de cortina",opts:()=>vals("fam"),has:(p,v)=>(p.fam||[]).includes(v),many:"tipos"},
  can:{lab:"Familia financiera",opts:()=>vals("can"),has:(p,v)=>(p.can||[]).includes(v),many:"familias"}};
 /* Un mismo criterio de filtro para la tabla, las tarjetas y el Excel */
-function pasa(p){if(F.q){const q=F.q.toLowerCase();if(!((p.id||"")+" "+(p.cli||"")+" "+(p.cod||"")+" "+(p.guia||"")+" "+(p.oc||[]).join(" ")).toLowerCase().includes(q))return false}
+/* varios valores en la búsqueda (pegados de Excel o separados por coma): muestra los que coincidan con cualquiera.
+   Los espacios solo separan cuando todos los trozos parecen códigos, para no partir nombres de clientes. */
+let TQ={q:null,t:[]};
+function terminos(){if(TQ.q!==F.q){const t=[];F.q.toLowerCase().split(/[,;\n\r\t]+/).forEach(x=>{x=x.trim();if(!x)return;const w=x.split(/\s+/);if(w.length>1&&w.every(y=>/^[a-z]{0,3}\d{4,}(-\d+)*$/.test(y)))t.push(...w);else t.push(x)});TQ={q:F.q,t:[...new Set(t)]}}return TQ.t}
+const texto=p=>((p.id||"")+" "+(p.cli||"")+" "+(p.cod||"")+" "+(p.guia||"")+" "+(p.oc||[]).join(" ")).toLowerCase();
+function faltantes(){const t=terminos();if(t.length<2)return "";const T=S.ped.map(texto),no=t.filter(q=>!T.some(x=>x.includes(q)));
+ return `<div class="note" role="status" style="margin:-4px 0 10px">${t.length} valores buscados · ${t.length-no.length} en pendientes${no.length?` · <strong>No están en pendientes (${no.length}):</strong> ${esc(no.join(", ").toUpperCase())}`:""}</div>`}
+function pasa(p){const t=terminos();if(t.length){const x=texto(p);if(!t.some(q=>x.includes(q)))return false}
  for(const k of Object.keys(FD))if(F[k]&&!F[k].some(v=>FD[k].has(p,v)))return false;return true}
 /* siempre de mayor a menor valor (empate: número de pedido), con o sin filtros */
 const filtrados=()=>S.ped.filter(pasa).sort((a,b)=>(+b.val||0)-(+a.val||0)||String(a.id).localeCompare(String(b.id)));
 /* un despacho del historial se filtra como un pedido liberado para envío, ya despachado y sin alertas */
-const hisComoPed=h=>({id:h.ped,cod:h.cod,cli:h.cli,oc:h.oc||[],guia:h.guia,org:h.org,gest:"DESPACHADO",lib:true,tipo:"envio",parc:null,val:h.val,est:h.est||[],ag:h.ag||[],mar:h.mar||[],fam:h.fam||[],can:h.can||[]});
+const hisComoPed=h=>({id:h.ped,cod:h.cod,cli:h.cli,oc:h.oc||[],guia:h.guia,org:h.org,gest:"DESPACHADO",lib:true,tipo:"envio",parc:null,val:h.val,est:h.est||[],ag:h.ag||[],mar:h.mar||[],fam:h.fam||[],can:h.can||[],sub:h.sub||[]});
 const hayFiltro=()=>Object.keys(FD).some(k=>F[k]!==null)||!!F.q;
 const despFiltrados=()=>S.his.filter(h=>h.tipo!=="Parcial").filter(h=>pasa(hisComoPed(h)));
 function msel(k){const d=FD[k],o=d.opts(),sel=F[k];const lab=sel===null?"Todos":sel.length===0?"Ninguno":sel.length===1?esc((o.find(x=>x[0]===sel[0])||[0,sel[0]])[1]):sel.length+" "+d.many;
@@ -635,12 +643,13 @@ function ped(){const r=filtrados();
   <td class="ctr">${p.lib&&p.tipo==="fact"?'<span class="lock" title="Bloqueado hasta que se autorice para envío">🔒</span>':`<input class="ck" type="checkbox" data-a="desp" data-p="${esc(p.id)}" ${enb&&cD&&p.guia?"":"disabled"} aria-label="Despachado ${esc(p.id)}">`}</td>
   <td class="l">${p.guia?`<span class="guia" title="${esc(p.org)} · ${esc(p.gest)}">${esc(p.guia)}</span> <span class="org">${p.org==="Bogotá"?"BOG":"COO"}</span>`:`<span class="note">${enb?"sin guía":"—"}</span>`}</td>
   <td class="l">${al.map(a=>`<span class="al ${a[0]}" title="${esc(a[2])}">${esc(a[1])}</span>`).join("")}</td>
-  <td ${p.parc?'title="Valor restante por despachar"':""}><b>${fm(p.val)}</b></td><td>${fpct(pctV(p.val,totV))}</td>${adm?`<td class="ctr"><input class="ck fz" type="checkbox" data-forz="${esc(p.id)}" ${FORZ===p.id?"checked":""} aria-label="Pasar ${esc(p.id)} al historial" title="Pasar al historial manualmente"></td>`:""}</tr>${op?`<tr class="det"><td colspan="${nc}"><div class="dgrid"><div><span class="cap">Agente</span>${esc((p.ag||[]).join(", ")||"—")}</div><div><span class="cap">Estado agrupado</span><span>${chips(p)}</span></div><div><span class="cap">Líneas pendientes</span>${p.it||0}${p.parc?" de "+p.parc.of:""} · ${(p.items||[]).length} ítem(s)</div>${p.lib&&p.libPor?`<div><span class="cap">Liberado por</span>${esc(p.libPor)}${p.libF?" · "+fdt(p.libF):""}</div>`:""}</div></td></tr>`:""}`}).join("");
+  <td ${p.parc?'title="Valor restante por despachar"':""}><b>${fm(p.val)}</b></td><td>${fpct(pctV(p.val,totV))}</td>${adm?`<td class="ctr"><input class="ck fz" type="checkbox" data-forz="${esc(p.id)}" ${FORZ===p.id?"checked":""} aria-label="Pasar ${esc(p.id)} al historial" title="Pasar al historial manualmente"></td>`:""}</tr>${op?`<tr class="det"><td colspan="${nc}"><div class="dgrid"><div><span class="cap">Agente</span>${esc((p.ag||[]).join(", ")||"—")}</div><div><span class="cap">Estado agrupado</span><span>${chips(p)}</span></div><div><span class="cap">Subestado</span>${esc((p.sub||[]).join(", ")||"—")}</div><div><span class="cap">Líneas pendientes</span>${p.it||0}${p.parc?" de "+p.parc.of:""} · ${(p.items||[]).length} ítem(s)</div>${p.lib&&p.libPor?`<div><span class="cap">Liberado por</span>${esc(p.libPor)}${p.libF?" · "+fdt(p.libF):""}</div>`:""}</div></td></tr>`:""}`}).join("");
  const anyF=Object.keys(FD).some(k=>F[k]!==null)||F.q;
  if(!S.ped.length&&!S.his.length)return `${kpis()}<div class="box empty"><b>Aún no hay pedidos</b>${can("carga")?"Ve a Carga de bases y sube los archivos del día (cartera, Pending y las bases de guías).":"Cuando se carguen las bases del día, aquí verás los pedidos pendientes de liberación."}</div>`;
  return `${kpis(r)}
- <div class="toolbar"><label class="fld"><span>Buscar</span><input type="search" id="fq" value="${esc(F.q)}" placeholder="Cod. cliente, cliente, pedido, OC o guía"></label>
+ <div class="toolbar"><label class="fld"><span>Buscar</span><input type="search" id="fq" value="${esc(F.q)}" placeholder="Cliente, pedido, OC o guía (puedes pegar varios)"></label>
  ${Object.keys(FD).map(msel).join("")}${anyF?`<button type="button" class="btn g" id="fclear" style="align-self:flex-end">Quitar filtros</button>`:""}</div>
+ ${faltantes()}
  ${pf?`<div class="editbar fzconf" role="alertdialog" aria-labelledby="fzt"><div><b id="fzt">¿Pasar el pedido ${esc(pf.id)} al historial?</b><span class="note">${esc((pf.cod?pf.cod+"-":"")+pf.cli)} · ${fm(pf.val)} · ${pf.guia?"guía "+esc(pf.guia):"sin guía"}. Sale de la lista de pendientes y queda en el historial como «Forzado por administrador». No vuelve a la lista en las próximas cargas.</span></div><div class="acts"><button class="btn g" id="fzno">Cancelar</button><button class="btn dangf" id="fzyes">Sí, pasar al historial</button></div></div>`:""}
  <div class="box"><div class="sc"><table class="grid"><thead><tr><th class="l">Pedido</th><th class="l">Distribuidor</th><th class="l">Ord. Compra</th><th class="ctr">Liberado</th><th class="l">Autorización</th><th class="ctr" title="Despachado">Desp.</th><th class="l">N° de guía</th><th class="l">Alertas</th><th>Valor</th><th title="Participación sobre el total de los pedidos que estás viendo">% del total</th>${adm?`<th class="ctr" title="Pasar al historial manualmente (solo administrador)">Historial</th>`:""}</tr></thead>
  <tbody><tr class="tot"><td colspan="2"><button type="button" class="xp" data-xpall title="${allOpen?"Contraer todos":"Expandir todos"}">${xpIco(allOpen)}</button>Total general · ${r.length} filas</td><td colspan="6"></td><td>${fm(totV)}</td><td>${totV?"100%":"—"}</td>${adm?"<td></td>":""}</tr>
@@ -695,8 +704,8 @@ function perm(){if(!syOn())return `<div class="box empty"><b>Modo local</b>Los u
 function bindProject(){}
 /* Excel por vista */
 function xSheets(t){const sub="Generado el "+new Date().toLocaleDateString("es-CO");
- if(t==="ped"){const r=filtrados(),totV=sumV(r);return [{name:"Pedidos pendientes",title:APP.title,sub,blocks:[{headers:["Pedido","Cod Cliente","Cliente","Ord. Compra","Agente","Marca","Tipo de cortina","Familia financiera","Estados agrupados","Liberado","Autorización","N° de guía","Origen","Alertas","Valor","% del total"],fmt:["t","t","t","t","t","t","t","t","t","t","t","t","t","t","$","%"],
-  rows:r.map(p=>[p.id,p.cod,p.cli,(p.oc||[]).join(" · "),(p.ag||[]).join(", "),(p.mar||[]).join(", "),(p.fam||[]).join(", "),(p.can||[]).join(", "),grupos(p).join(", "),p.lib?"Sí":"No",p.tipo==="envio"?"Autorizado para envío":p.tipo==="fact"?"Autorizado para facturar sin envío":"",p.guia||"",p.org||"",alertas(p).map(a=>a[2]).join("; "),+p.val||0,Math.round(10*pctV(p.val,totV))/10]),totals:["Total","","","","","","","","","","","","","",totV,totV?100:0]}]}]}
+ if(t==="ped"){const r=filtrados(),totV=sumV(r);return [{name:"Pedidos pendientes",title:APP.title,sub,blocks:[{headers:["Pedido","Cod Cliente","Cliente","Ord. Compra","Agente","Marca","Tipo de cortina","Familia financiera","Estados agrupados","Subestado","Liberado","Autorización","N° de guía","Origen","Alertas","Valor","% del total"],fmt:["t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","$","%"],
+  rows:r.map(p=>[p.id,p.cod,p.cli,(p.oc||[]).join(" · "),(p.ag||[]).join(", "),(p.mar||[]).join(", "),(p.fam||[]).join(", "),(p.can||[]).join(", "),grupos(p).join(", "),(p.sub||[]).join(", "),p.lib?"Sí":"No",p.tipo==="envio"?"Autorizado para envío":p.tipo==="fact"?"Autorizado para facturar sin envío":"",p.guia||"",p.org||"",alertas(p).map(a=>a[2]).join("; "),+p.val||0,Math.round(10*pctV(p.val,totV))/10]),totals:["Total","","","","","","","","","","","","","","",totV,totV?100:0]}]}]}
  if(t==="his"){const H=S.his.slice().sort((a,b)=>String(b.f).localeCompare(String(a.f)));return [{name:"Historial de despachos",title:"Historial de despachos",sub,blocks:[{headers:["Fecha","Pedido","Cod Cliente","Cliente","Tipo","Ítems","N° de guía","Origen","Valor"],fmt:["t","t","t","t","t","t","t","t","$"],rows:H.map(h=>[fdate(h.f),h.ped,h.cod||"",h.cli,h.tipo,String(h.it||0),h.guia,h.org,+h.val||0]),totals:["Total","","","","","","","",sumV(H)]}]}]}
  return null}
 const VIEWS={ped,his,car,eq,perm};
@@ -726,17 +735,18 @@ function leerCartera(rows){const h=rows[0].map(x=>String(x).trim());const ix=n=>
  const map=new Map();let a0=0,no=0;for(let i=1;i<rows.length;i++){const r=rows[i],pd=normPed(r[iP]);if(!pd)continue;if(pd.startsWith("A0")){a0++;continue}if(String(r[iS]).trim().toLowerCase().replace("í","i")!=="si"){no++;continue}map.set(pd,{cod:String(r[iC]).trim(),cli:String(r[iN]).trim()})}
  return {map,a0,no,n:rows.length-1}}
 function leerPending(rows){let hi=rows.findIndex(r=>r.some(c=>String(c).trim()==="Pedido")&&r.some(c=>String(c).trim()==="Estado"));if(hi<0)hi=2;
+ const hs=(rows[hi]||[]).findIndex(c=>/^sub\s*estado$/i.test(String(c||"").trim())),BQ=hs<0?68:hs; /* SubEstado: se ubica por encabezado; si no, columna BQ */
  const A=0,D=3,G=6,I=8,J=9,O=14,AC=28,AD=29,BA=52,m=new Map();let n=0;const add=(arr,v)=>{v=String(v==null?"":v).trim();if(v&&!arr.includes(v))arr.push(v)};
- for(let i=hi+1;i<rows.length;i++){const r=rows[i],pd=normPed(r[I]);if(!pd)continue;n++;let x=m.get(pd);if(!x){x={val:0,est:[],ag:[],mar:[],fam:[],can:[],oc:[],items:[],keys:[],sinOP:{}};m.set(pd,x)}
+ for(let i=hi+1;i<rows.length;i++){const r=rows[i],pd=normPed(r[I]);if(!pd)continue;n++;let x=m.get(pd);if(!x){x={val:0,sub:[],est:[],ag:[],mar:[],fam:[],can:[],oc:[],items:[],keys:[],sinOP:{}};m.set(pd,x)}
   /* llave oculta de cada línea: pedido + ítem + orden de producción (columna BA). Si la línea no trae OP, se numera dentro del ítem */
   const it=String(r[J]==null?"":r[J]).trim(),op=String(r[BA]==null?"":r[BA]).trim();let key;if(op)key=it+"|"+op;else{x.sinOP[it]=(x.sinOP[it]||0)+1;key=it+"|#"+x.sinOP[it]}if(!x.keys.includes(key))x.keys.push(key);
-  x.val+=(typeof r[O]==="number"?r[O]:(parseFloat(String(r[O]).replace(/,/g,""))||0));add(x.est,r[G]);add(x.oc,r[7]);add(x.ag,r[A]);add(x.mar,r[D]);add(x.fam,r[AC]);add(x.can,r[AD]);add(x.items,r[J])}
- m.forEach(x=>{delete x.sinOP;x.val=Math.round(x.val*1000);["mar","fam","can","ag"].forEach(k=>{if(!x[k].length)x[k]=["Sin dato"]})});return {map:m,n}}
+  x.val+=(typeof r[O]==="number"?r[O]:(parseFloat(String(r[O]).replace(/,/g,""))||0));add(x.est,r[G]);add(x.oc,r[7]);add(x.ag,r[A]);add(x.mar,r[D]);add(x.fam,r[AC]);add(x.can,r[AD]);add(x.items,r[J]);add(x.sub,r[BQ])}
+ m.forEach(x=>{delete x.sinOP;x.val=Math.round(x.val*1000);["mar","fam","can","ag","sub"].forEach(k=>{if(!x[k].length)x[k]=["Sin dato"]})});return {map:m,n}}
 function aplicarBases(C,P){const old=new Map(S.ped.map(p=>[p.id,p]));const keep=[];let nuevos=0,retirados=0;
  /* Despacho parcial: las líneas (pedido + ítem + OP) que estaban en cargas anteriores y ya no vienen en Pending.
     kAll guarda todas las líneas vistas del pedido; si aparecen líneas nuevas se suman sin marcar parcial. */
  const upd=(p,x)=>{const prevAll=Array.isArray(p.kAll)?p.kAll:[];const kAll=prevAll.concat(x.keys.filter(k=>!prevAll.includes(k)));const fuera=kAll.filter(k=>!x.keys.includes(k));
-  Object.assign(p,{val:x.val,oc:x.oc,est:x.est,ag:x.ag,mar:x.mar,fam:x.fam,can:x.can,items:x.items,keys:x.keys,kAll,it:x.keys.length,it0:kAll.length,enPen:true});
+  Object.assign(p,{val:x.val,oc:x.oc,est:x.est,ag:x.ag,mar:x.mar,fam:x.fam,can:x.can,sub:x.sub,items:x.items,keys:x.keys,kAll,it:x.keys.length,it0:kAll.length,enPen:true});
   p.parc=fuera.length?{sent:fuera.length,of:kAll.length,lineas:fuera}:null};
  const cerrado=new Set(S.his.filter(h=>h.tipo!=="Parcial").map(h=>h.ped));
  C.map.forEach((c,id)=>{const x=P.map.get(id);if(!x)return;if(cerrado.has(id)&&!old.has(id))return;let p=old.get(id);if(!p){p={id,lib:false,tipo:"",guia:"",gest:"",org:"",alta:Date.now()};nuevos++}else old.delete(id);p.cod=c.cod;p.cli=c.cli;upd(p,x);keep.push(p)});
@@ -789,6 +799,10 @@ document.addEventListener("change",e=>{const t=e.target;if(!t.closest||!t.closes
  if(t.dataset.m&&can("eq")){const m=S.map.find(x=>x.id===t.dataset.m);if(m){m[t.dataset.f]=t.value.trim();save();draw()}return}
  if(t.dataset.pu&&AU.admin){const em=t.dataset.pu;const pm=Object.assign({},S.perm[em]||{});pm[t.dataset.k]=t.checked?1:0;S.perm[em]=pm;save();draw();return}
  if(t.id==="fi"){cargar([...t.files]);t.value="";return}});
+/* al pegar una columna o fila de Excel, cada celda queda separada por coma */
+document.addEventListener("paste",e=>{if(e.target.id!=="fq"||!e.clipboardData)return;const tx=e.clipboardData.getData("text");if(!/[\r\n\t]/.test(tx.trim()))return;e.preventDefault();
+ const el=e.target,v=tx.split(/[\r\n\t]+/).map(x=>x.trim()).filter(Boolean).join(", "),a=el.selectionStart,b=el.selectionEnd,ant=el.value.slice(0,a).replace(/[\s,;]+$/,""),ini=(ant?ant+", ":"")+v;
+ el.value=ini+el.value.slice(b);el.setSelectionRange(ini.length,ini.length);el.dispatchEvent(new Event("input",{bubbles:true}))});
 document.addEventListener("input",e=>{if(e.target.id==="fq"){F.q=e.target.value;const pos=e.target.selectionStart;draw();const n=document.getElementById("fq");if(n){n.focus();n.setSelectionRange(pos,pos)}}});
 document.addEventListener("toggle",e=>{const k=e.target.dataset&&e.target.dataset.ms;if(!k)return;if(e.target.open)GOPEN=k;else if(GOPEN===k)GOPEN=""},true);
 document.addEventListener("dragover",e=>{const d=e.target.closest&&e.target.closest("#drop");if(d){e.preventDefault();d.classList.add("over")}});
