@@ -962,7 +962,7 @@ async function syCycle(manual){if(!syOn()||SY.busy)return;if(!manual&&document.h
  try{const r=await api({op:"ver"});if(!r.ok)return syFail(r.error);if(SY.st==="off"||SY.st==="err"||SY.st==="conn")SY.st="ok";
   if(r.version!==SY.version)await syPull();else if(SY.base&&diff(SY.base,S).length)await syPush();else SY.last=Date.now();
   const me=await api({op:"me"});if(me.ok)setUser(me.user);syRender()}catch(e){if(!e||!e.sesion){SY.st="off";syRender()}}}
-async function syPull(){const r=await api({op:"get"});if(!r.ok)return syFail(r.error);if(!r.state){SY.st="empty";SY.empty=true;SY.version=r.version;SY.base=null;syKeep();syRender();return}const local=SY.base?diff(SY.base,S):[];const merged=mergeInto(r.state,S,SY.base);SY.version=r.version;SY.base=clone(r.state);SY.last=Date.now();SY.lastBy=r.usuario||"";SY.st="ok";syKeep();adopt(merged);syRender();if(local.length)await syPush()}
+async function syPull(){const r=await api({op:"get"});if(!r.ok)return syFail(r.error);if(!r.state){SY.st="empty";SY.empty=true;SY.version=r.version;SY.base=null;syKeep();syRender();return}const local=SY.base?diff(SY.base,S):[];const merged=SY.base?mergeInto(r.state,S,SY.base):r.state;SY.version=r.version;SY.base=clone(r.state);SY.last=Date.now();SY.lastBy=r.usuario||"";SY.st="ok";syKeep();adopt(merged);syRender();if(local.length)await syPush()}
 function syQueue(){if(!syOn()||SY.st==="empty")return;clearTimeout(SY.saveT);SY.saveT=setTimeout(syPush,900)}
 async function syPush(force){if(!syOn())return;if(SY.busy){SY.again=true;return}SY.busy=true;SY.st="save";syRender();
  try{for(let i=0;i<4;i++){const ch=SY.base?diff(SY.base,S).length:1;if(!ch&&!force){SY.st="ok";break}
